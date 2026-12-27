@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorldHUD } from './components/WorldHUD';
 import { LalonMonchoScene, type WorldMode } from './world/LalonMonchoScene';
 import type { TimeOfDay } from './world/terrainMath';
+import { fetchVisitorCount, type VisitorCountStatus } from './utils/visitorCounter';
 
 function getInitialMode(): WorldMode {
   if (typeof window !== 'undefined') {
@@ -32,6 +33,8 @@ export default function App() {
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeKeys, setActiveKeys] = useState<string[]>([]);
   const [sprintLocked, setSprintLocked] = useState(false);
+  const [visitorCount, setVisitorCount] = useState<number | null>(null);
+  const [visitorStatus, setVisitorStatus] = useState<VisitorCountStatus>('loading');
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -43,6 +46,19 @@ export default function App() {
       setSprintLocked(false);
     }
   }, [mode]);
+
+  // Fetch real visitor count once per session (no database)
+  useEffect(() => {
+    let active = true;
+    fetchVisitorCount().then((result) => {
+      if (!active) return;
+      setVisitorCount(result.count);
+      setVisitorStatus(result.status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Mount Three.js WebGL scene exactly once
   useEffect(() => {
@@ -181,6 +197,8 @@ export default function App() {
         pointerLocked={pointerLocked}
         activeKeys={activeKeys}
         sprintLocked={sprintLocked}
+        visitorCount={visitorCount}
+        visitorStatus={visitorStatus}
         onStart={handleStart}
         onPause={handlePause}
         onResume={handleResume}

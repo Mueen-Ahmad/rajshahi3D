@@ -16,6 +16,7 @@ export interface WorldTextureSet {
   riverSandMap: THREE.CanvasTexture;
   barkMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
+  lampGlowMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -567,6 +568,22 @@ function createContactShadowCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+function createLampGlowCanvas(): HTMLCanvasElement {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 240, 195, 1.0)');
+  grad.addColorStop(0.25, 'rgba(255, 205, 115, 0.72)');
+  grad.addColorStop(0.6, 'rgba(255, 165, 70, 0.22)');
+  grad.addColorStop(1, 'rgba(255, 140, 40, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return canvas;
+}
+
 export function createWorldTextures(renderer: THREE.WebGLRenderer): WorldTextureSet {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const stage = createStageMosaicCanvas();
@@ -589,6 +606,7 @@ export function createWorldTextures(renderer: THREE.WebGLRenderer): WorldTexture
   const riverSandMap = finalizeTexture(createRiverSandCanvas(), true, 16, 8, maxAniso);
   const barkMap = finalizeTexture(createBarkCanvas(), true, 2, 4, maxAniso);
   const contactShadowMap = finalizeTexture(createContactShadowCanvas(), true, 1, 1, 1, true);
+  const lampGlowMap = finalizeTexture(createLampGlowCanvas(), true, 1, 1, 1, true);
 
   const all = [
     stageMosaicMap,
@@ -606,6 +624,7 @@ export function createWorldTextures(renderer: THREE.WebGLRenderer): WorldTexture
     riverSandMap,
     barkMap,
     contactShadowMap,
+    lampGlowMap,
   ];
 
   return {
@@ -624,6 +643,7 @@ export function createWorldTextures(renderer: THREE.WebGLRenderer): WorldTexture
     riverSandMap,
     barkMap,
     contactShadowMap,
+    lampGlowMap,
     dispose: () => {
       for (const t of all) t.dispose();
     },

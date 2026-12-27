@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { RiversideAudioEngine } from './ambientAudio';
 import { buildAmphitheater } from './builders/buildAmphitheater';
 import { buildPropsAndFoliage } from './builders/buildPropsAndFoliage';
 import { buildRiverbank } from './builders/buildRiverbank';
+import { createSkyDome, type SkyDomeHandle } from './skyDome';
 import {
   buildWorldColliders,
   computeHorizontalMoveVector,
@@ -36,59 +36,87 @@ interface LightingProfile {
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
+  envIntensity: number;
   fogColor: THREE.Color;
   fogDensity: number;
   exposure: number;
   lampIntensity: number;
-  turbidity: number;
-  rayleigh: number;
+  skyZenith: THREE.Color;
+  skyMid: THREE.Color;
+  skyHorizon: THREE.Color;
+  cloudColor: THREE.Color;
+  cloudShadowColor: THREE.Color;
+  cloudDensity: number;
+  starIntensity: number;
+  sunDiscIntensity: number;
 }
 
 const LIGHTING_PROFILES: Record<TimeOfDay, LightingProfile> = {
   morning: {
-    sunElevationDeg: 38,
-    sunAzimuthDeg: 148,
-    sunColor: new THREE.Color(0xfff5e4),
-    sunIntensity: 2.35,
-    hemiSky: new THREE.Color(0xb8dcf5),
-    hemiGround: new THREE.Color(0x6d6a58),
-    hemiIntensity: 0.92,
-    fogColor: new THREE.Color(0xc2d8e8),
-    fogDensity: 0.0022,
-    exposure: 1.05,
+    sunElevationDeg: 28,
+    sunAzimuthDeg: 118,
+    sunColor: new THREE.Color(0xfff1d6),
+    sunIntensity: 2.55,
+    hemiSky: new THREE.Color(0x8ec5f2),
+    hemiGround: new THREE.Color(0x5d5a48),
+    hemiIntensity: 0.56,
+    envIntensity: 0.36,
+    fogColor: new THREE.Color(0xc5dff2),
+    fogDensity: 0.0020,
+    exposure: 1.0,
     lampIntensity: 0.0,
-    turbidity: 3.5,
-    rayleigh: 1.4,
+    skyZenith: new THREE.Color(0x2d78cb),
+    skyMid: new THREE.Color(0x70b2ea),
+    skyHorizon: new THREE.Color(0xc8e2f6),
+    cloudColor: new THREE.Color(0xffffff),
+    cloudShadowColor: new THREE.Color(0xb4c7db),
+    cloudDensity: 0.88,
+    starIntensity: 0.0,
+    sunDiscIntensity: 0.95,
   },
   golden: {
     sunElevationDeg: 11,
-    sunAzimuthDeg: 228,
-    sunColor: new THREE.Color(0xffb86c),
-    sunIntensity: 2.55,
-    hemiSky: new THREE.Color(0x9fb8db),
-    hemiGround: new THREE.Color(0x5e4a38),
-    hemiIntensity: 0.78,
-    fogColor: new THREE.Color(0xd9b89c),
-    fogDensity: 0.0028,
-    exposure: 1.08,
-    lampIntensity: 1.4,
-    turbidity: 7.5,
-    rayleigh: 2.6,
+    sunAzimuthDeg: 222,
+    sunColor: new THREE.Color(0xffac5e),
+    sunIntensity: 2.65,
+    hemiSky: new THREE.Color(0xd19f7e),
+    hemiGround: new THREE.Color(0x4b382a),
+    hemiIntensity: 0.48,
+    envIntensity: 0.30,
+    fogColor: new THREE.Color(0xebb886),
+    fogDensity: 0.0024,
+    exposure: 1.0,
+    lampIntensity: 2.5,
+    skyZenith: new THREE.Color(0x3a5c91),
+    skyMid: new THREE.Color(0xd48556),
+    skyHorizon: new THREE.Color(0xffc374),
+    cloudColor: new THREE.Color(0xffe1b0),
+    cloudShadowColor: new THREE.Color(0x9e6a5e),
+    cloudDensity: 0.82,
+    starIntensity: 0.0,
+    sunDiscIntensity: 1.25,
   },
   twilight: {
-    sunElevationDeg: 2.5,
-    sunAzimuthDeg: 245,
-    sunColor: new THREE.Color(0xf28b5b),
-    sunIntensity: 0.95,
-    hemiSky: new THREE.Color(0x465d88),
-    hemiGround: new THREE.Color(0x28272b),
-    hemiIntensity: 0.68,
-    fogColor: new THREE.Color(0x3a4761),
-    fogDensity: 0.0042,
-    exposure: 1.05,
-    lampIntensity: 18.0,
-    turbidity: 9.5,
-    rayleigh: 3.4,
+    sunElevationDeg: -5,
+    sunAzimuthDeg: 248,
+    sunColor: new THREE.Color(0xc2775f),
+    sunIntensity: 0.35,
+    hemiSky: new THREE.Color(0x233863),
+    hemiGround: new THREE.Color(0x11131a),
+    hemiIntensity: 0.32,
+    envIntensity: 0.16,
+    fogColor: new THREE.Color(0x18233b),
+    fogDensity: 0.0036,
+    exposure: 1.06,
+    lampIntensity: 30.0,
+    skyZenith: new THREE.Color(0x050914),
+    skyMid: new THREE.Color(0x0f1c3a),
+    skyHorizon: new THREE.Color(0x293457),
+    cloudColor: new THREE.Color(0x344163),
+    cloudShadowColor: new THREE.Color(0x131a2e),
+    cloudDensity: 0.32,
+    starIntensity: 1.0,
+    sunDiscIntensity: 0.08,
   },
 };
 
@@ -119,7 +147,7 @@ export class LalonMonchoScene {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private sky: Sky;
+  private skyDome: SkyDomeHandle;
   private dirLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
@@ -181,11 +209,11 @@ export class LalonMonchoScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -204,10 +232,9 @@ export class LalonMonchoScene {
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Sky dome + Horizon-matched exponential fog
-    this.sky = new Sky();
-    this.sky.scale.setScalar(1100);
-    this.scene.add(this.sky);
+    // Dynamic Procedural Sky Dome (Morning blue clouds, Golden sunset, Starry Twilight)
+    this.skyDome = createSkyDome();
+    this.scene.add(this.skyDome.mesh);
 
     const initProf = LIGHTING_PROFILES.morning;
     this.currentProfile = {
@@ -216,6 +243,11 @@ export class LalonMonchoScene {
       hemiSky: initProf.hemiSky.clone(),
       hemiGround: initProf.hemiGround.clone(),
       fogColor: initProf.fogColor.clone(),
+      skyZenith: initProf.skyZenith.clone(),
+      skyMid: initProf.skyMid.clone(),
+      skyHorizon: initProf.skyHorizon.clone(),
+      cloudColor: initProf.cloudColor.clone(),
+      cloudShadowColor: initProf.cloudShadowColor.clone(),
     };
 
     this.fog = new THREE.FogExp2(this.currentProfile.fogColor.getHex(), this.currentProfile.fogDensity);
@@ -234,17 +266,21 @@ export class LalonMonchoScene {
       this.currentProfile.sunColor,
       this.currentProfile.sunIntensity,
     );
-    this.dirLight.castShadow = !this.isSoftwareGl;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.castShadow = true;
+    const shadowSize = this.isSoftwareGl ? 1024 : 2048;
+    this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.dirLight.shadow.radius = 3.5;
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 160;
-    const d = 42;
+    const d = 44;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
     this.dirLight.shadow.bias = -0.0005;
-    this.dirLight.shadow.normalBias = 0.02;
+    this.dirLight.shadow.normalBias = 0.025;
+    this.dirLight.target.position.set(0, 0, -2);
+    this.scene.add(this.dirLight.target);
     this.scene.add(this.dirLight);
 
     // Build all procedural textures & 3D world sections
@@ -514,15 +550,22 @@ export class LalonMonchoScene {
       this.currentProfile.sunAzimuthDeg = target.sunAzimuthDeg;
       this.currentProfile.sunIntensity = target.sunIntensity;
       this.currentProfile.hemiIntensity = target.hemiIntensity;
+      this.currentProfile.envIntensity = target.envIntensity;
       this.currentProfile.fogDensity = target.fogDensity;
       this.currentProfile.exposure = target.exposure;
       this.currentProfile.lampIntensity = target.lampIntensity;
-      this.currentProfile.turbidity = target.turbidity;
-      this.currentProfile.rayleigh = target.rayleigh;
+      this.currentProfile.cloudDensity = target.cloudDensity;
+      this.currentProfile.starIntensity = target.starIntensity;
+      this.currentProfile.sunDiscIntensity = target.sunDiscIntensity;
       this.currentProfile.sunColor.copy(target.sunColor);
       this.currentProfile.hemiSky.copy(target.hemiSky);
       this.currentProfile.hemiGround.copy(target.hemiGround);
       this.currentProfile.fogColor.copy(target.fogColor);
+      this.currentProfile.skyZenith.copy(target.skyZenith);
+      this.currentProfile.skyMid.copy(target.skyMid);
+      this.currentProfile.skyHorizon.copy(target.skyHorizon);
+      this.currentProfile.cloudColor.copy(target.cloudColor);
+      this.currentProfile.cloudShadowColor.copy(target.cloudShadowColor);
       this.applyLightingValues(this.currentProfile);
       this.renderImmediate();
     }
@@ -545,24 +588,24 @@ export class LalonMonchoScene {
   }
 
   private applyLightingValues(prof: LightingProfile) {
+    const clampedElev = Math.max(6, prof.sunElevationDeg);
     const phi = THREE.MathUtils.degToRad(90 - prof.sunElevationDeg);
     const theta = THREE.MathUtils.degToRad(prof.sunAzimuthDeg);
     _sunVec.setFromSphericalCoords(1, phi, theta);
 
-    const uniforms = this.sky.material.uniforms;
-    uniforms['sunPosition'].value.copy(_sunVec);
-    uniforms['turbidity'].value = prof.turbidity;
-    uniforms['rayleigh'].value = prof.rayleigh;
-    uniforms['mieCoefficient'].value = 0.006;
-    uniforms['mieDirectionalG'].value = 0.82;
-
-    this.dirLight.position.copy(_sunVec).multiplyScalar(75);
+    // Keep shadow directional light slightly above horizon even at Twilight so rim shadows remain well-defined
+    const shadowPhi = THREE.MathUtils.degToRad(90 - clampedElev);
+    const sx = Math.sin(shadowPhi) * Math.sin(theta);
+    const sy = Math.cos(shadowPhi);
+    const sz = Math.sin(shadowPhi) * Math.cos(theta);
+    this.dirLight.position.set(sx * 75, sy * 75, sz * 75);
     this.dirLight.color.copy(prof.sunColor);
     this.dirLight.intensity = prof.sunIntensity;
 
     this.hemiLight.color.copy(prof.hemiSky);
     this.hemiLight.groundColor.copy(prof.hemiGround);
     this.hemiLight.intensity = prof.hemiIntensity;
+    this.scene.environmentIntensity = prof.envIntensity;
 
     this.fog.color.copy(prof.fogColor);
     this.fog.density = prof.fogDensity;
@@ -575,10 +618,29 @@ export class LalonMonchoScene {
     for (const pt of this.props.lampLights) {
       pt.intensity = prof.lampIntensity;
     }
-    const emissiveStrength = prof.lampIntensity > 1 ? 1.4 : 0.1;
+    const emissiveStrength = prof.lampIntensity > 1 ? 2.6 : 0.1;
     for (const hm of this.props.lampHeadMats) {
       hm.emissiveIntensity = emissiveStrength;
     }
+    const glowOpacity = THREE.MathUtils.clamp((prof.lampIntensity - 1.0) / 18.0, 0, 0.92);
+    for (const sp of this.props.lampGlowSprites) {
+      sp.material.opacity = glowOpacity;
+      sp.visible = glowOpacity > 0.02;
+    }
+
+    this.skyDome.update({
+      elapsed: this.elapsedSeconds,
+      sunDir: _sunVec,
+      zenithColor: prof.skyZenith,
+      midSkyColor: prof.skyMid,
+      horizonColor: prof.skyHorizon,
+      sunColor: prof.sunColor,
+      cloudColor: prof.cloudColor,
+      cloudShadowColor: prof.cloudShadowColor,
+      cloudDensity: prof.cloudDensity,
+      starIntensity: prof.starIntensity,
+      sunDiscIntensity: prof.sunDiscIntensity,
+    });
   }
 
   private updateLighting(dt: number) {
@@ -608,6 +670,12 @@ export class LalonMonchoScene {
       lambda,
       dt,
     );
+    this.currentProfile.envIntensity = THREE.MathUtils.damp(
+      this.currentProfile.envIntensity,
+      target.envIntensity,
+      lambda,
+      dt,
+    );
     this.currentProfile.fogDensity = THREE.MathUtils.damp(
       this.currentProfile.fogDensity,
       target.fogDensity,
@@ -626,15 +694,21 @@ export class LalonMonchoScene {
       lambda,
       dt,
     );
-    this.currentProfile.turbidity = THREE.MathUtils.damp(
-      this.currentProfile.turbidity,
-      target.turbidity,
+    this.currentProfile.cloudDensity = THREE.MathUtils.damp(
+      this.currentProfile.cloudDensity,
+      target.cloudDensity,
       lambda,
       dt,
     );
-    this.currentProfile.rayleigh = THREE.MathUtils.damp(
-      this.currentProfile.rayleigh,
-      target.rayleigh,
+    this.currentProfile.starIntensity = THREE.MathUtils.damp(
+      this.currentProfile.starIntensity,
+      target.starIntensity,
+      lambda,
+      dt,
+    );
+    this.currentProfile.sunDiscIntensity = THREE.MathUtils.damp(
+      this.currentProfile.sunDiscIntensity,
+      target.sunDiscIntensity,
       lambda,
       dt,
     );
@@ -644,6 +718,11 @@ export class LalonMonchoScene {
     this.currentProfile.hemiSky.lerp(target.hemiSky, alpha);
     this.currentProfile.hemiGround.lerp(target.hemiGround, alpha);
     this.currentProfile.fogColor.lerp(target.fogColor, alpha);
+    this.currentProfile.skyZenith.lerp(target.skyZenith, alpha);
+    this.currentProfile.skyMid.lerp(target.skyMid, alpha);
+    this.currentProfile.skyHorizon.lerp(target.skyHorizon, alpha);
+    this.currentProfile.cloudColor.lerp(target.cloudColor, alpha);
+    this.currentProfile.cloudShadowColor.lerp(target.cloudShadowColor, alpha);
 
     this.applyLightingValues(this.currentProfile);
   }
@@ -760,7 +839,13 @@ export class LalonMonchoScene {
     const elapsed = this.elapsedSeconds;
 
     this.updateLighting(dt);
-    this.riverbank.updateWater(elapsed);
+    this.riverbank.updateWater({
+      elapsedTime: elapsed,
+      sunDir: _sunVec,
+      sunColor: this.currentProfile.sunColor,
+      skyZenith: this.currentProfile.skyZenith,
+      skyHorizon: this.currentProfile.skyHorizon,
+    });
     this.props.updateDynamicProps(elapsed);
 
     if (this.mode === 'title') {
@@ -785,6 +870,7 @@ export class LalonMonchoScene {
 
     this.unbindEvents();
     this.audio.dispose();
+    this.skyDome.dispose();
     this.amphitheater.dispose();
     this.riverbank.dispose();
     this.props.dispose();

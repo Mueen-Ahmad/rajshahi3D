@@ -9,9 +9,17 @@ import {
 } from '../terrainMath';
 import type { WorldTextureSet } from '../textures';
 
+export interface WaterAtmosphereParams {
+  elapsedTime: number;
+  sunDir: THREE.Vector3;
+  sunColor: THREE.Color;
+  skyZenith: THREE.Color;
+  skyHorizon: THREE.Color;
+}
+
 export interface RiverbankResult {
   group: THREE.Group;
-  updateWater: (elapsedTime: number) => void;
+  updateWater: (params: WaterAtmosphereParams) => void;
   dispose: () => void;
 }
 
@@ -224,15 +232,18 @@ export function buildRiverbank(textures: WorldTextureSet): RiverbankResult {
 
   const topRailBar = new THREE.Mesh(railBarGeo, blueRailMat);
   topRailBar.position.set(0, 1.02, 1.65);
+  topRailBar.castShadow = true;
   railGroup.add(topRailBar);
 
   const midRailBar = new THREE.Mesh(railBarGeo, blueRailMat);
   midRailBar.position.set(0, 0.52, 1.65);
+  midRailBar.castShadow = true;
   railGroup.add(midRailBar);
 
   for (let x = -72; x <= 72; x += 2.6) {
     const p = new THREE.Mesh(railPostGeo, blueRailMat);
     p.position.set(x, 0.52, 1.65);
+    p.castShadow = true;
     railGroup.add(p);
   }
   group.add(railGroup);
@@ -268,7 +279,7 @@ export function buildRiverbank(textures: WorldTextureSet): RiverbankResult {
   embMesh.receiveShadow = true;
   embGroup.add(embMesh);
 
-  // Sandy Padma floodplain shore sloping from embankment toe (sRiver=12.7, y=-2.10) into shallow water (sRiver=19.2, y=-2.75)
+  // Sandy Padma floodplain shore sloping from embankment toe (sRiver=12.7, y=-2.10) beneath water (sRiver=17.8, y=-2.70)
   const sandMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -277,59 +288,106 @@ export function buildRiverbank(textures: WorldTextureSet): RiverbankResult {
       metalness: 0.0,
     }),
   );
-  const sandGeo = trackGeo(new THREE.PlaneGeometry(340, 7.2));
-  sandGeo.rotateX(-Math.PI / 2 + 0.10);
+  const sandGeo = trackGeo(new THREE.PlaneGeometry(340, 5.4));
+  sandGeo.rotateX(-Math.PI / 2 + 0.12);
   const sandMesh = new THREE.Mesh(sandGeo, sandMat);
-  sandMesh.position.set(0, -2.42, 16.0);
+  sandMesh.position.set(0, -2.40, 15.2);
   sandMesh.receiveShadow = true;
   embGroup.add(sandMesh);
 
   // =========================================================================
-  // 5. ANIMATED PADMA RIVER WATER (onBeforeCompile wave ripples & sky Fresnel)
+  // 5. ANIMATED PADMA RIVER WATER (Ripples, Fresnel Sky & Sunlight Reflections)
   // =========================================================================
-  const waterUniforms = { uTime: { value: 0 } };
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0.4, 0.5, 0.5) },
+    uSunColor: { value: new THREE.Color(0xfff1d4) },
+    uSkyZenith: { value: new THREE.Color(0x3a86d6) },
+    uSkyHorizon: { value: new THREE.Color(0xcce2f2) },
+  };
   const waterMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x5c7c7d,
-      roughness: 0.18,
-      metalness: 0.42,
-      envMapIntensity: 1.5,
+      color: 0x3b636b,
+      roughness: 0.16,
+      metalness: 0.35,
+      envMapIntensity: 1.35,
     }),
   );
 
   waterMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = waterUniforms.uTime;
+    shader.uniforms.uSunDir = waterUniforms.uSunDir;
+    shader.uniforms.uSunColor = waterUniforms.uSunColor;
+    shader.uniforms.uSkyZenith = waterUniforms.uSkyZenith;
+    shader.uniforms.uSkyHorizon = waterUniforms.uSkyHorizon;
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uTime;
-        varying float vWaveHeight;`,
+        varying float vWaveHeight;
+        varying vec3 vWaterWorldPos;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        float w1 = sin(transformed.x * 0.32 + uTime * 1.15) * 0.06;
-        float w2 = cos(transformed.y * 0.48 - uTime * 0.85) * 0.045;
-        transformed.z += w1 + w2;
-        vWaveHeight = w1 + w2;`,
+        float w1 = sin(transformed.x * 0.28 + uTime * 1.25) * 0.07;
+        float w2 = cos(transformed.y * 0.44 - uTime * 0.95) * 0.05;
+        float w3 = sin((transformed.x + transformed.y) * 0.65 + uTime * 1.65) * 0.025;
+        transformed.z += w1 + w2 + w3;
+        vWaveHeight = w1 + w2 + w3;`,
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
+
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying float vWaveHeight;`,
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uSkyZenith;
+        uniform vec3 uSkyHorizon;
+        varying float vWaveHeight;
+        varying vec3 vWaterWorldPos;`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        // Blend warm alluvial Padma silt near shore with shimmering sky reflection on crests
-        float crest = smoothstep(-0.04, 0.09, vWaveHeight);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.49, 0.62, 0.68), crest * 0.42);`,
+        // Procedural normal ripples for realistic Padma river sparkle & sky Fresnel reflection
+        vec2 wp = vWaterWorldPos.xz;
+        float rx = cos(wp.x * 1.45 + uTime * 1.9 + sin(wp.y * 0.7)) * 0.085
+                 + cos((wp.x - wp.y) * 2.6 - uTime * 2.3) * 0.05;
+        float rz = sin(wp.y * 1.65 - uTime * 1.5 + cos(wp.x * 0.6)) * 0.085
+                 + sin((wp.x + wp.y) * 2.4 + uTime * 2.1) * 0.05;
+        vec3 rippleN = normalize(vec3(rx, 1.0, rz));
+        vec3 viewDir = normalize(cameraPosition - vWaterWorldPos);
+
+        // Fresnel term (grazing angles reflect bright horizon/sky, steep angles show river silt teal)
+        float ndotv = clamp(dot(rippleN, viewDir), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 3.2);
+        vec3 reflDir = reflect(-viewDir, rippleN);
+        vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, clamp(reflDir.y * 1.4, 0.0, 1.0));
+
+        // Base alluvial Padma river gradient with crest foam tint
+        vec3 baseWater = mix(vec3(0.24, 0.39, 0.43), vec3(0.32, 0.48, 0.52), smoothstep(-0.06, 0.09, vWaveHeight));
+        diffuseColor.rgb = mix(baseWater, skyRefl, clamp(fresnel * 0.78 + 0.12, 0.0, 0.88));
+
+        // Crisp sun/moon specular glint path across rippling waves
+        vec3 sunDirN = normalize(uSunDir);
+        vec3 halfVec = normalize(sunDirN + viewDir);
+        float spec = pow(max(dot(rippleN, halfVec), 0.0), 96.0);
+        float broadSpec = pow(max(dot(rippleN, halfVec), 0.0), 18.0);
+        diffuseColor.rgb += uSunColor * (spec * 0.95 + broadSpec * 0.16);`,
       );
   };
 
-  const waterGeo = trackGeo(new THREE.PlaneGeometry(420, 240, 72, 48));
+  const waterGeo = trackGeo(new THREE.PlaneGeometry(420, 240, 84, 56));
   waterGeo.rotateX(-Math.PI / 2);
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.set(0, WATER_LEVEL_Y, 136);
@@ -447,8 +505,12 @@ export function buildRiverbank(textures: WorldTextureSet): RiverbankResult {
 
   return {
     group,
-    updateWater: (elapsedTime: number) => {
-      waterUniforms.uTime.value = elapsedTime;
+    updateWater: (params: WaterAtmosphereParams) => {
+      waterUniforms.uTime.value = params.elapsedTime;
+      waterUniforms.uSunDir.value.copy(params.sunDir);
+      waterUniforms.uSunColor.value.copy(params.sunColor);
+      waterUniforms.uSkyZenith.value.copy(params.skyZenith);
+      waterUniforms.uSkyHorizon.value.copy(params.skyHorizon);
     },
     dispose: () => {
       for (const g of geometries) g.dispose();

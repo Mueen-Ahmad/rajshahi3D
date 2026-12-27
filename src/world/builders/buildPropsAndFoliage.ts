@@ -12,6 +12,7 @@ export interface PropsAndFoliageResult {
   group: THREE.Group;
   lampLights: THREE.PointLight[];
   lampHeadMats: THREE.MeshStandardMaterial[];
+  lampGlowSprites: THREE.Sprite[];
   updateDynamicProps: (elapsedTime: number) => void;
   dispose: () => void;
 }
@@ -24,6 +25,14 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
   const materials: THREE.Material[] = [];
   const lampLights: THREE.PointLight[] = [];
   const lampHeadMats: THREE.MeshStandardMaterial[] = [];
+  const lampGlowSprites: THREE.Sprite[] = [];
+  const foliageSwayClusters: Array<{
+    mesh: THREE.Object3D;
+    baseRotX: number;
+    baseRotZ: number;
+    phase: number;
+    amp: number;
+  }> = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -151,6 +160,13 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
         lobe.castShadow = true;
         lobe.receiveShadow = true;
         tree.add(lobe);
+        foliageSwayClusters.push({
+          mesh: lobe,
+          baseRotX: lobe.rotation.x,
+          baseRotZ: lobe.rotation.z,
+          phase: seed * 1.7 + b * 0.8 + k * 0.6,
+          amp: 0.032 + (k % 2) * 0.015,
+        });
       }
     }
 
@@ -162,6 +178,13 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
       crownCap.rotation.y = c * 1.1;
       crownCap.castShadow = true;
       tree.add(crownCap);
+      foliageSwayClusters.push({
+        mesh: crownCap,
+        baseRotX: crownCap.rotation.x,
+        baseRotZ: crownCap.rotation.z,
+        phase: seed + c * 1.2,
+        amp: 0.022,
+      });
     }
 
     return tree;
@@ -200,10 +223,24 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
     new THREE.MeshStandardMaterial({ color: 0x9c8652, roughness: 0.82 }),
   );
 
-  const boats: Array<{ mesh: THREE.Group; baseY: number; phase: number }> = [];
+  const boats: Array<{
+    mesh: THREE.Group;
+    baseY: number;
+    phase: number;
+    alongStart: number;
+    outFromShore: number;
+    cruiseSpeed: number;
+    yawOffset: number;
+  }> = [];
   const riverAngle = Math.atan2(-RIVER_NX, RIVER_NZ);
 
-  const createNoukaBoat = (alongShoreOffset: number, outFromShore: number, yawOffset: number, phase: number) => {
+  const createNoukaBoat = (
+    alongShoreOffset: number,
+    outFromShore: number,
+    yawOffset: number,
+    phase: number,
+    cruiseSpeed = 0,
+  ) => {
     const boat = new THREE.Group();
     const s = 18.8 + outFromShore;
     const tx = -RIVER_NZ * alongShoreOffset + RIVER_NX * s;
@@ -246,21 +283,36 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
     chhoi.castShadow = true;
     boat.add(chhoi);
 
-    // Mooring bamboo stake planted in shallow water
-    const stakeGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.055, 2.6, 6));
-    const stake = new THREE.Mesh(stakeGeo, bambooMat);
-    stake.position.set(3.5, 0.15, 0.75);
-    stake.rotation.z = 0.14;
-    boat.add(stake);
+    if (cruiseSpeed === 0) {
+      // Mooring bamboo stake planted in shallow water for moored shore boats
+      const stakeGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.055, 2.6, 6));
+      const stake = new THREE.Mesh(stakeGeo, bambooMat);
+      stake.position.set(3.5, 0.15, 0.75);
+      stake.rotation.z = 0.14;
+      boat.add(stake);
+    }
 
     group.add(boat);
-    boats.push({ mesh: boat, baseY, phase });
+    boats.push({
+      mesh: boat,
+      baseY,
+      phase,
+      alongStart: alongShoreOffset,
+      outFromShore,
+      cruiseSpeed,
+      yawOffset,
+    });
   };
 
-  createNoukaBoat(8.5, 1.5, 0.25, 0.0);
-  createNoukaBoat(17.5, 2.8, -0.18, 1.8);
-  createNoukaBoat(26.0, 1.4, 0.32, 3.4);
-  createNoukaBoat(-12.0, 2.2, -0.22, 4.9);
+  // Moored wooden shore boats
+  createNoukaBoat(8.5, 1.5, 0.25, 0.0, 0);
+  createNoukaBoat(17.5, 2.8, -0.18, 1.8, 0);
+  createNoukaBoat(-12.0, 2.2, -0.22, 4.9, 0);
+
+  // Slowly cruising Nouka river boats gliding along the Padma channel
+  createNoukaBoat(-24.0, 12.5, 0.04, 2.6, 1.35);
+  createNoukaBoat(36.0, 22.0, Math.PI - 0.05, 5.4, -1.15);
+  createNoukaBoat(10.0, 34.0, 0.02, 0.9, 0.85);
 
   // =========================================================================
   // 3. RIVERSIDE STREET-FOOD & TEA CARTS (Screenshot_...164913, 165109, 165135)
@@ -301,6 +353,7 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
       for (const lz of [-0.38, 0.38]) {
         const leg = new THREE.Mesh(legGeo, steelFrameMat);
         leg.position.set(lx, 0.42, lz);
+        leg.castShadow = true;
         cart.add(leg);
       }
     }
@@ -310,6 +363,7 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
     const cab = new THREE.Mesh(cabGeo, bodyMat);
     cab.position.y = 0.68;
     cab.castShadow = true;
+    cab.receiveShadow = true;
     cart.add(cab);
 
     // Glass snack display vitrine
@@ -322,12 +376,14 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
     const poleGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 8));
     const pole = new THREE.Mesh(poleGeo, steelFrameMat);
     pole.position.set(0.45, 1.6, 0);
+    pole.castShadow = true;
     cart.add(pole);
 
     const canopyGeo = trackGeo(new THREE.ConeGeometry(1.15, 0.42, 6));
     const canopy = new THREE.Mesh(canopyGeo, canopyMat);
     canopy.position.set(0.15, 2.22, 0);
     canopy.castShadow = true;
+    canopy.receiveShadow = true;
     cart.add(canopy);
 
     group.add(cart);
@@ -388,10 +444,27 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
     head.rotation.z = -0.15;
     poleGrp.add(head);
 
+    // Warm glowing halo sprite around luminaire head (illuminates brightly in Twilight mode)
+    const glowMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: textures.lampGlowMap,
+        color: 0xffd58a,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const glowSprite = new THREE.Sprite(glowMat);
+    glowSprite.position.set(1.15, 6.96, 0);
+    glowSprite.scale.set(4.2, 4.2, 1);
+    poleGrp.add(glowSprite);
+    lampGlowSprites.push(glowSprite);
+
     // Keep unshadowed PointLight budget <= 4
     if (i < 4) {
-      const pt = new THREE.PointLight(0xffcf88, 0, 22, 1.6);
-      pt.position.set(px + Math.cos(rotY) * 1.1, gy + 6.7, pz - Math.sin(rotY) * 1.1);
+      const pt = new THREE.PointLight(0xffcb7a, 0, 26, 1.45);
+      pt.position.set(px + Math.cos(rotY) * 1.15, gy + 6.75, pz - Math.sin(rotY) * 1.15);
       group.add(pt);
       lampLights.push(pt);
     }
@@ -442,13 +515,30 @@ export function buildPropsAndFoliage(textures: WorldTextureSet): PropsAndFoliage
     group,
     lampLights,
     lampHeadMats,
+    lampGlowSprites,
     updateDynamicProps: (elapsedTime: number) => {
-      // Gentle Padma river swell bobbing on moored boats
-      for (const b of boats) {
-        b.mesh.position.y = b.baseY + Math.sin(elapsedTime * 1.4 + b.phase) * 0.055;
-        b.mesh.rotation.z = Math.sin(elapsedTime * 1.1 + b.phase) * 0.035;
-        b.mesh.rotation.x = Math.cos(elapsedTime * 0.9 + b.phase) * 0.02;
+      // Gentle wind sway across Rain Tree leaf clusters
+      for (const f of foliageSwayClusters) {
+        const gust = Math.sin(elapsedTime * 1.45 + f.phase) + Math.sin(elapsedTime * 2.6 + f.phase * 1.7) * 0.4;
+        f.mesh.rotation.z = f.baseRotZ + gust * f.amp;
+        f.mesh.rotation.x = f.baseRotX + Math.cos(elapsedTime * 1.2 + f.phase) * f.amp * 0.7;
       }
+
+      // Gentle Padma river swell bobbing + slow cruising motion for river boats
+      const span = 140;
+      for (const b of boats) {
+        if (b.cruiseSpeed !== 0) {
+          const raw = b.alongStart + elapsedTime * b.cruiseSpeed;
+          const wrapped = ((((raw + span * 0.5) % span) + span) % span) - span * 0.5;
+          const s = 18.8 + b.outFromShore;
+          b.mesh.position.x = -RIVER_NZ * wrapped + RIVER_NX * s;
+          b.mesh.position.z = RIVER_ORIGIN_Z + RIVER_NX * wrapped + RIVER_NZ * s;
+        }
+        b.mesh.position.y = b.baseY + Math.sin(elapsedTime * 1.4 + b.phase) * 0.06;
+        b.mesh.rotation.z = Math.sin(elapsedTime * 1.1 + b.phase) * 0.032;
+        b.mesh.rotation.x = Math.cos(elapsedTime * 0.9 + b.phase) * 0.022;
+      }
+
       // Graceful soaring river birds
       for (const bird of birds) {
         const t = elapsedTime * bird.speed + bird.offset;

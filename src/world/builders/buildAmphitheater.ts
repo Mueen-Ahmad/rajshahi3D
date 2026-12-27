@@ -426,6 +426,7 @@ export function buildAmphitheater(textures: WorldTextureSet): {
       step.position.set(Math.cos(wingAngle) * sr, sy * 0.5, Math.sin(wingAngle) * sr);
       step.scale.y = sy / 0.24;
       step.rotation.y = -wingAngle + Math.PI / 2;
+      step.castShadow = true;
       step.receiveShadow = true;
       galleryGroup.add(step);
     }
@@ -489,10 +490,12 @@ export function buildAmphitheater(textures: WorldTextureSet): {
   );
   const topRail = new THREE.Mesh(topRailGeo, creamRailingMat);
   topRail.position.y = railBaseY + 0.86;
+  topRail.castShadow = true;
   galleryGroup.add(topRail);
 
   const midRail = new THREE.Mesh(topRailGeo, creamRailingMat);
   midRail.position.y = railBaseY + 0.44;
+  midRail.castShadow = true;
   galleryGroup.add(midRail);
 
   const xBarGeo = trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 1.05, 6));
@@ -515,6 +518,7 @@ export function buildAmphitheater(textures: WorldTextureSet): {
         brace.position.set(mx, railBaseY + 0.65, mz);
         brace.rotation.y = -aMid + Math.PI / 2;
         brace.rotation.z = tilt;
+        brace.castShadow = true;
         galleryGroup.add(brace);
       }
     }

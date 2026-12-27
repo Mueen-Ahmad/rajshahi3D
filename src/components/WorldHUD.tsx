@@ -11,11 +11,13 @@ import {
   Sun,
   Sunset,
   Moon,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type { WorldMode } from '../world/LalonMonchoScene';
 import { LANDMARKS, type TimeOfDay } from '../world/terrainMath';
+import { formatVisitorCount, type VisitorCountStatus } from '../utils/visitorCounter';
 
 interface WorldHUDProps {
   mode: WorldMode;
@@ -28,6 +30,8 @@ interface WorldHUDProps {
   pointerLocked: boolean;
   activeKeys: string[];
   sprintLocked: boolean;
+  visitorCount: number | null;
+  visitorStatus: VisitorCountStatus;
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -52,6 +56,8 @@ export const WorldHUD: React.FC<WorldHUDProps> = ({
   pointerLocked,
   activeKeys,
   sprintLocked,
+  visitorCount,
+  visitorStatus,
   onStart,
   onPause,
   onResume,
@@ -66,6 +72,19 @@ export const WorldHUD: React.FC<WorldHUDProps> = ({
 }) => {
   const isPressed = (code: string, altCode?: string) =>
     activeKeys.includes(code) || (altCode ? activeKeys.includes(altCode) : false);
+
+  const formattedVisitors = formatVisitorCount(visitorCount, visitorStatus);
+  const visitorBadge = (
+    <div
+      data-testid="visitor-count"
+      aria-label={`Total visitors: ${formattedVisitors}`}
+      className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[rgba(14,20,26,0.82)] border border-white/12 text-[11px] font-medium text-stone-100 whitespace-nowrap shrink-0"
+    >
+      <Users className="w-3.5 h-3.5 text-[#e8b85a] shrink-0" aria-hidden="true" />
+      <span className="text-stone-300">Visitors:</span>
+      <span className="font-mono-tabular font-semibold text-stone-50">{formattedVisitors}</span>
+    </div>
+  );
 
   const makeHoldHandlers = (code: string) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -159,8 +178,19 @@ export const WorldHUD: React.FC<WorldHUDProps> = ({
             </div>
           </div>
 
-          <div className="text-xs text-stone-100/85 bg-[rgba(14,20,26,0.72)] px-4 py-2.5 rounded-lg md:whitespace-nowrap text-center md:text-left">
-            WASD Walk · Drag or Click to Look · Shift Sprint · Space Jump · Esc Pause
+          <div className="flex flex-wrap items-center justify-center md:justify-end gap-2">
+            <div className="text-xs text-stone-100/85 bg-[rgba(14,20,26,0.72)] px-4 py-2 rounded-lg md:whitespace-nowrap text-center md:text-left">
+              WASD Walk · Drag or Click to Look · Shift Sprint · Space Jump · Esc Pause
+            </div>
+            <div
+              data-testid="visitor-count"
+              aria-label={`Total visitors: ${formattedVisitors}`}
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[rgba(14,20,26,0.82)] border border-white/12 text-xs font-medium text-stone-100 whitespace-nowrap shrink-0"
+            >
+              <Users className="w-3.5 h-3.5 text-[#e8b85a] shrink-0" aria-hidden="true" />
+              <span className="text-stone-300">Visitors:</span>
+              <span className="font-mono-tabular font-semibold text-stone-50">{formattedVisitors}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -391,20 +421,23 @@ export const WorldHUD: React.FC<WorldHUDProps> = ({
               dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
             }`}
           >
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-expanded={!dockCollapsed}
-              aria-label={dockCollapsed ? 'Show controls dock [H]' : 'Hide controls dock [H]'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleDock();
-              }}
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-1 rounded-t-lg bg-[rgba(16,22,28,0.86)] border border-b-0 border-white/12 text-[11px] font-medium text-stone-200 hover:text-white cursor-pointer"
-            >
-              {dockCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              <span>{dockCollapsed ? 'Show Places (H)' : 'Hide Places (H)'}</span>
-            </button>
+            <div className="flex items-center justify-end gap-2">
+              {visitorBadge}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-expanded={!dockCollapsed}
+                aria-label={dockCollapsed ? 'Show controls dock [H]' : 'Hide controls dock [H]'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleDock();
+                }}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-1 rounded-t-lg bg-[rgba(16,22,28,0.86)] border border-b-0 border-white/12 text-[11px] font-medium text-stone-200 hover:text-white cursor-pointer"
+              >
+                {dockCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>{dockCollapsed ? 'Show Places (H)' : 'Hide Places (H)'}</span>
+              </button>
+            </div>
 
             <div className="pointer-events-auto w-full bg-[rgba(16,22,28,0.88)] border border-white/12 rounded-xl px-3.5 py-2.5 shadow-2xl flex flex-wrap items-center justify-between gap-2.5">
               {/* Quick Landmark Jump Buttons */}
